@@ -90,7 +90,17 @@ class LatexDocumentBackend(
         if isinstance(self.path_or_stream, Path):
             self._source_dir = self.path_or_stream.parent
         elif self.options.source_uri is not None:
-            self._source_dir = Path(self.options.source_uri).parent
+            from urllib.parse import urlparse
+            from urllib.request import url2pathname
+
+            source_uri_str = str(self.options.source_uri)
+            parsed_uri = urlparse(source_uri_str)
+            if parsed_uri.scheme == "file":
+                self._source_dir = Path(url2pathname(parsed_uri.path)).parent
+            elif parsed_uri.scheme in ("http", "https"):
+                self._source_dir = None
+            else:
+                self._source_dir = Path(source_uri_str).parent
         self.labels: dict[str, bool] = {}
         self._custom_macros: dict[str, str] = {}
         self._custom_macro_num_args: dict[str, int] = {}
@@ -143,9 +153,10 @@ class LatexDocumentBackend(
         self._declared_units = declared_units(_strip_latex_comments(self.latex_text))
         preprocessed_text = self._preprocess_custom_macros(self.latex_text)
 
-        # Extract preamble: everything before \begin{document}
+        # Extract preamble: everything before \begin{document} (ignoring comments)
+        preamble_source = _strip_latex_comments(preprocessed_text)
         preamble_match = re.search(
-            r"^(.*?)\\begin\{document\}", preprocessed_text, re.DOTALL
+            r"^(.*?)\\begin\{document\}", preamble_source, re.DOTALL
         )
         if preamble_match:
             raw_preamble = preamble_match.group(1)
